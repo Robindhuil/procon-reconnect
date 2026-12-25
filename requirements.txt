@@ -1,0 +1,4 @@
+hidapi>=0.16
+vgamepad==0.2.0
+winrt-Windows.Devices.Bluetooth>=4!10.0
+winrt-Windows.Devices.Enumeration>=4!10.0

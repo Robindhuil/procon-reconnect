@@ -1,11 +1,8 @@
-"""A simulated controller, Bluetooth radio and HID library. No hardware or Windows needed."""
+"""Simulated controllers, a Bluetooth radio and a HID library. No hardware or Windows needed."""
 import datetime
 import time
 
 from procon_reconnect.bluetooth import DeviceInfo, RadioOff
-
-ADDRESS = 0x0200_0000_0001
-PATH = b"\\\\?\\HID#{00001124-0000-1000-8000-00805f9b34fb}_VID&0002057e_PID&2009#a&1b2c3d&9&0000#{guid}"
 
 
 def input_report(buttons=(0, 0, 0), left=(2048, 2048), right=(2048, 2048), kind=0x30):
@@ -14,15 +11,19 @@ def input_report(buttons=(0, 0, 0), left=(2048, 2048), right=(2048, 2048), kind=
     return [kind, 0, 0x8E, *buttons, *pack(*left), *pack(*right)] + [0] * 37
 
 
-class World:
+class Pad:
     """One controller. forgets=True behaves like the clone described in docs/FINDINGS.md."""
 
-    def __init__(self, forgets=True, paired=True, session=0.3):
+    def __init__(self, number=1, forgets=True, paired=False, session=0.3):
+        self.number, self.address = number, f"02:00:00:00:00:{number:02x}"
+        self.path = (b"\\\\?\\HID#{00001124-0000-1000-8000-00805f9b34fb}_VID&0002057e_PID&2009"
+                     b"#a&1b2c3d%d&9&0000#{guid}" % number)
         self.forgets, self.paired, self.session = forgets, paired, session
-        self.connected = self.input = self.pairing_mode = self.radio_off = False
-        self.until, self.seen, self.name = 0.0, self.now() - datetime.timedelta(hours=1), "Pro Controller"
+        self.connected = self.input = self.pairing_mode = False
+        self.until, self.seen = 0.0, self.now() - datetime.timedelta(hours=1)
         self.pairings = self.removals = 0
-        self.commands, self.rumbles = [], []
+        self.commands, self.rumbles, self.lights = [], [], None
+        self.quiet = False                          # a lost link shows up as silence, not as an error
 
     @staticmethod
     def now():
@@ -36,25 +37,46 @@ class World:
     def hold_home(self):
         self.pairing_mode = True
 
-    # HID library
-    def enumerate(self, vid, pid):
-        if self.input and time.time() > self.until:
-            self.switch_off()
-        return [{"path": PATH}] if self.input else []
-
     def switch_off(self):
         self.connected = self.input = self.pairing_mode = False
+
+    # what the computer sees
+    def has_input(self):
+        if self.input and time.time() > self.until:
+            self.switch_off()
+        return self.input
+
+    def info(self, inquiry):
+        # Seen live: while Windows holds a pairing, a scan doesn't reveal that the pad is discoverable.
+        if inquiry and self.pairing_mode and not self.paired:
+            self.seen = max(self.now(), self.seen + datetime.timedelta(seconds=1))
+        info, name, t = DeviceInfo(), "Pro Controller", self.seen
+        info.Address, info.fConnected, info.fAuthenticated = 0x020000000000 + self.number, self.connected, self.paired
+        info.szName[:len(name)] = [ord(c) for c in name]
+        info.stLastSeen.field[:] = [t.year, t.month, 0, t.day, t.hour, t.minute, t.second, 0]
+        return info
+
+
+class Room:
+    """All controllers around the computer. Plays the part of the hid module."""
+
+    def __init__(self, *pads, serials=True):
+        self.pads, self.serials, self.radio_off = pads, serials, False
+
+    def enumerate(self, vid, pid):
+        return [{"path": p.path, "serial_number": p.address.replace(":", "") if self.serials else ""}
+                for p in self.pads if p.has_input()]
 
     def device(self):
         return Device(self)
 
 
 class Device:
-    def __init__(self, world):
-        self.world, self.replies = world, []
+    def __init__(self, room):
+        self.room, self.replies = room, []
 
     def open_path(self, path):
-        assert path == PATH
+        self.pad = next(p for p in self.room.pads if p.path == path)
 
     def close(self):
         pass
@@ -62,9 +84,11 @@ class Device:
     def write(self, data):
         assert len(data) == 49
         if data[0] == 0x10:
-            self.world.rumbles.append(data[2:10])
+            self.pad.rumbles.append(data[2:10])
         else:
-            self.world.commands.append(data[10])
+            self.pad.commands.append(data[10])
+            if data[10] == 0x30:
+                self.pad.lights = data[11]
             reply = input_report(kind=0x21)
             reply[13:15] = [0x80, data[10]]
             self.replies.append(reply)
@@ -74,17 +98,19 @@ class Device:
         if self.replies:
             return self.replies.pop(0)
         time.sleep(0.005)
-        if not self.world.enumerate(0, 0):
+        if not self.pad.has_input():
+            if self.pad.quiet:
+                return []
             raise OSError("read error")
         return input_report((0x08, 0, 0))
 
 
 class Radio:
-    def __init__(self, world):
-        self.world = world
+    def __init__(self, room):
+        self.room, self.scans = room, 0
 
     def __enter__(self):
-        if self.world.radio_off:
+        if self.room.radio_off:
             raise RadioOff
         return self
 
@@ -92,38 +118,29 @@ class Radio:
         pass
 
     def find(self, inquiry=0):
-        w = self.world
-        # Seen live: while Windows holds a pairing, a scan doesn't reveal that the pad is discoverable.
-        if inquiry and w.pairing_mode and not w.paired:
-            w.seen = max(w.now(), w.seen + datetime.timedelta(seconds=1))
-        if not (w.paired or w.connected or inquiry):
-            return []
-        info = DeviceInfo()
-        info.Address, info.fConnected, info.fAuthenticated = ADDRESS, w.connected, w.paired
-        info.szName[:len(w.name)] = [ord(c) for c in w.name]
-        t = w.seen
-        info.stLastSeen.field[:] = [t.year, t.month, 0, t.day, t.hour, t.minute, t.second, 0]
-        return [info]
+        self.scans += inquiry > 0
+        found = [p.info(inquiry) for p in self.room.pads if p.paired or p.connected or inquiry]
+        return sorted(found, key=lambda d: not d.fConnected)
 
     def forget(self, info):
-        assert not self.world.connected
-        self.world.paired = False
-        self.world.removals += 1
+        pad = next(p for p in self.room.pads if p.address == info.address)
+        assert not pad.connected
+        pad.paired = False
+        pad.removals += 1
         return True
 
 
 class Pairer:
-    def __init__(self, world):
-        self.world = world
+    def __init__(self, room):
+        self.room = room
 
     def wait_for(self, address, timeout):
-        assert address == "02:00:00:00:00:01"
-        return object() if self.world.pairing_mode and not self.world.paired else None
+        return next((p for p in self.room.pads
+                     if p.address == address and p.pairing_mode and not p.paired), None)
 
-    def pair(self, device):
-        w = self.world
-        w.paired = w.connected = w.input = True
-        w.pairing_mode, w.pairings, w.until = False, w.pairings + 1, time.time() + w.session
+    def pair(self, pad):
+        pad.paired = pad.connected = pad.input = True
+        pad.pairing_mode, pad.pairings, pad.until = False, pad.pairings + 1, time.time() + pad.session
         return True
 
 

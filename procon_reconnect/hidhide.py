@@ -10,6 +10,7 @@ import time
 from .state import log
 
 AHEAD = 24          # how many future instance numbers to hide in advance
+BEHIND = 8          # how many old ones to keep, another controller may still use them
 OURS = re.compile(r"^HID\\\{00001124-[^\\]*_VID&0002057E_PID&2009", re.I)
 
 
@@ -38,13 +39,24 @@ def instance_path(hid_path):
     return hid_path.removeprefix("\\\\?\\").rsplit("#", 1)[0].replace("#", "\\").upper()
 
 
-def upcoming(instance, ahead=AHEAD):
-    """Windows raises one hex number in the path with every pairing, so list the next ones too."""
+def split(instance):
+    """(everything before the counter, the counter, everything after it), or None"""
     match = re.match(r"^(.*\\(?:[0-9A-F]+&)+)([0-9A-F]+)(&[0-9A-F]+)$", instance)
-    if not match:
+    return match and (match[1], int(match[2], 16), match[3])
+
+
+def upcoming(instance):
+    """Windows raises one hex number in the path with every pairing, so list the next ones too."""
+    if not split(instance):
         return [instance]
-    first = int(match[2], 16)
-    return [f"{match[1]}{n:X}{match[3]}" for n in range(first, first + ahead + 1)]
+    before, first, after = split(instance)
+    return [f"{before}{n:X}{after}" for n in range(first, first + AHEAD + 1)]
+
+
+def outdated(path, instance):
+    """Is path a long gone instance of the same controller?"""
+    old, new = split(path), split(instance)
+    return bool(old and new and old[0] == new[0] and old[1] < new[1] - BEHIND)
 
 
 class HidHide:
@@ -84,8 +96,8 @@ class HidHide:
                 return
             wanted = upcoming(instance)
             args = ["--app-reg", own_executable()]
-            for path in sorted(hidden - set(wanted)):
-                if OURS.match(path):
+            for path in sorted(hidden):
+                if OURS.match(path) and outdated(path, instance):
                     args += ["--dev-unhide", path]
             for path in wanted:
                 if path not in hidden:

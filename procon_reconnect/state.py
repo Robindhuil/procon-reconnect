@@ -29,20 +29,36 @@ def log(text):
             pass
 
 
-def known(kind):
-    """Addresses saved under "trusted" (may pair by itself) or "forgetful" (caught losing its key)."""
+def _read():
     try:
         with open(CONFIG, encoding="utf-8") as f:
-            return {str(a) for a in json.load(f).get(kind, [])}
-    except (OSError, ValueError, AttributeError, TypeError):
-        return set()
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _write(**changes):
+    os.makedirs(FOLDER, exist_ok=True)
+    with open(CONFIG + ".new", "w", encoding="utf-8") as f:
+        json.dump(_read() | changes, f, indent=2)
+    os.replace(CONFIG + ".new", CONFIG)
+
+
+def known(kind):
+    """Addresses saved under "trusted" (may pair by itself) or "forgetful" (caught losing its key)."""
+    return {str(a) for a in _read().get(kind) or []}
 
 
 def remember(kind, address):
-    if address in known(kind):
-        return
-    lists = {k: known(k) for k in ("trusted", "forgetful")}
-    lists[kind].add(address)
-    os.makedirs(FOLDER, exist_ok=True)
-    with open(CONFIG, "w", encoding="utf-8") as f:
-        json.dump({k: sorted(v) for k, v in lists.items()}, f, indent=2)
+    if address not in known(kind):
+        _write(**{kind: sorted(known(kind) | {address})})
+
+
+def adding():
+    """Is the player adding a new controller right now?"""
+    return time.time() < (_read().get("add_until") or 0)
+
+
+def allow_adding(seconds):
+    _write(add_until=time.time() + seconds)

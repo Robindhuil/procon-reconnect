@@ -7,7 +7,9 @@ import time
 from . import __version__
 from .bluetooth import Pairer, Radio, RadioOff
 from .hidhide import HidHide
-from .state import LOG, log
+from .state import LOG, allow_adding, known, log
+
+ADD_TIME = 120          # s to add a new controller
 
 
 def only_instance():
@@ -18,7 +20,7 @@ def only_instance():
     return ctypes.get_last_error() != 183       # ERROR_ALREADY_EXISTS
 
 
-def run(hid, options, accept_new):
+def run(hid, options):
     from .guard import Guard
     from .xbox import Xbox
     log("=" * 50)
@@ -31,10 +33,8 @@ def run(hid, options, accept_new):
         else:
             log("HidHide is not installed, games may see two controllers.")
             hidhide = None
-    if accept_new:
-        log("The next new Pro Controller in pairing mode will be added.")
     guard = Guard(hid, Radio, Pairer(), (lambda: Xbox(options.by_label)) if options.xbox else None,
-                  hidhide, accept_new)
+                  hidhide)
     while True:
         try:
             time.sleep(guard.step())
@@ -43,10 +43,25 @@ def run(hid, options, accept_new):
             time.sleep(10)
 
 
+def add():
+    """Let the running guard accept one new controller, and wait for it."""
+    before = known("trusted")
+    allow_adding(ADD_TIME if before else 0)     # the very first controller needs no permission
+    print("Hold Home on the NEW controller until its lights blink fast, and wait for the buzz.")
+    print("If it is already paired in Windows Settings, remove it there first.")
+    end = time.time() + ADD_TIME
+    while time.time() < end:
+        if known("trusted") - before:
+            return "Added. From now on it connects like the others."
+        time.sleep(0.5)
+    allow_adding(0)
+    return f"No new controller showed up in {ADD_TIME} seconds. Run this again to retry."
+
+
 def main():
     parser = argparse.ArgumentParser(prog="python -m procon_reconnect")
     parser.add_argument("command", nargs="?", default="run", choices=["run", "add", "diagnose", "unhide"],
-                        help="run: the guard (default); add: the guard, also accepting one new controller; "
+                        help="run: the guard (default); add: let the running guard accept one more controller; "
                              "diagnose: find out why reconnecting fails; unhide: undo the HidHide entries")
     parser.add_argument("--no-xbox", dest="xbox", action="store_false",
                         help="only reconnect, leave the controller as a Switch Pro Controller")
@@ -60,7 +75,11 @@ def main():
         if hidhide.cli:
             hidhide.unhide()
         return
-    if not only_instance():
+    alone = only_instance()
+    if options.command == "add":
+        print("The guard is not running. Run install.bat first." if alone else add())
+        return
+    if not alone:
         sys.exit("procon-reconnect is already running. Run uninstall.bat first to stop it.")
     import hid
     if options.command == "diagnose":
@@ -71,7 +90,7 @@ def main():
             print("\n" + NO_ADAPTER)
         return
     try:
-        run(hid, options, options.command == "add")
+        run(hid, options)
     except KeyboardInterrupt:
         pass
     except Exception as error:

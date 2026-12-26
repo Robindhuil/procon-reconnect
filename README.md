@@ -9,14 +9,15 @@ This tool sits in the background and fixes that. Hold Home until the lights blin
 - **Looks like an Xbox 360 controller**, so games that ignore Switch controllers work too.
 - **Rumble** is passed on from the game.
 - **Hides the original controller**, so games don't see two of them (needs HidHide).
+- **Several controllers at once**, for local multiplayer. Each gets its own virtual Xbox controller and player lights.
 
 It is a workaround, not a cure. The controller loses its pairing key when it is switched off, and software on
 the PC can't change that. One short press of Home therefore still isn't enough, you have to **hold** it.
 
-> **Status:** works on the one setup we have: a Battletron pad for Switch and PC, a Windows 11 laptop with MediaTek
-> Bluetooth, and Python 3.14. In the last live test it reconnected three times out of three. `diagnose`, `add` and the
-> detection of pairings left over from Windows Settings have only been tested in simulation. Reports from other
-> hardware are welcome.
+> **Status:** works on the one setup we have: two identical Battletron pads for Switch and PC, a Windows 11 laptop with
+> MediaTek Bluetooth, and Python 3.14. Both pads were tested at the same time, and one session lasted almost three hours.
+> `diagnose`, more than two controllers and the detection of pairings left over from Windows Settings have only been
+> tested in simulation. Reports from other hardware are welcome.
 
 ## Is this your problem?
 
@@ -47,6 +48,9 @@ It watches one reconnection, says where it got stuck, and changes nothing.
 4. If the controller is already paired, remove it once in Windows Settings under *Bluetooth & devices*.
 5. Hold Home until the lights blink fast. A short buzz means you can play. It can take about ten seconds.
 
+**More controllers:** double-click **`add-controller.bat`** and hold Home on the new one. Once is enough, from then on
+it connects like the first. It shows two lights for player 2, three for player 3, up to four players.
+
 The guard now starts with Windows. In Steam, turn off *Enable Steam Input for Switch Pro controllers*, otherwise
 Steam handles the original controller as well.
 
@@ -60,9 +64,9 @@ Steam handles the original controller as well.
 
 - `--by-label`: A is A and B is B. By default buttons map by position, so the bottom button is Xbox A.
 - `--no-xbox`: only reconnect, and leave the controller as a Switch Pro Controller.
-- `add`: accept one more controller. Only one can be used at a time.
+- `add`: what `add-controller.bat` runs. The guard has to be running for this one.
 
-Only one copy can run, so stop the guard with `uninstall.bat` first. To use an option permanently, add it to the
+Everything else needs the guard stopped, so run `uninstall.bat` first. To use an option permanently, add it to the
 `$link.Arguments` line in `setup.ps1` and run `install.bat` again.
 
 ## Good to know
@@ -71,9 +75,11 @@ Only one copy can run, so stop the guard with `uninstall.bat` first. To use an o
   made in Windows Settings goes only after that controller was seen connected without input. Other devices are never
   touched.
 - **If your controller reconnects properly**, pair it in Windows Settings and the tool leaves that pairing alone.
-- **Which devices it pairs.** The first "Pro Controller" it finds in pairing mode, and after that only that one.
+- **Which devices it pairs.** The first "Pro Controller" it finds in pairing mode, and after that only those you add.
   Do the first pairing at home, not at a LAN party.
-- **What it stores.** A log and the controller's Bluetooth address, both in `%LOCALAPPDATA%\procon-reconnect`.
+- **Joining a running game.** Hold Home as usual. If the others have been playing for more than two minutes, it can take
+  about half a minute.
+- **What it stores.** A log and the controllers' Bluetooth addresses, both in `%LOCALAPPDATA%\procon-reconnect`.
   Addresses are masked in the log. Nothing is sent anywhere.
 - **Triggers.** ZL and ZR only report on or off over Bluetooth. The tool ramps them up over about half a second,
   so quick taps give partial throttle.

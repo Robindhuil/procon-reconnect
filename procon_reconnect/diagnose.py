@@ -3,7 +3,7 @@ import subprocess
 import time
 
 from .bluetooth import Radio
-from .controller import Controller, find_path
+from .controller import Controller, find_paths
 
 OK = "RECONNECTS: input works after switching the controller off and on. No re-pairing needed."
 NO_ADAPTER = "NO BLUETOOTH: it is switched off, or Windows sees no adapter."
@@ -48,14 +48,14 @@ def gives_input(hid, path):
 def diagnose(hid, open_radio=Radio, say=print, wait=60, settle=12):
     """Watch one reconnection and return the verdict."""
     with open_radio() as radio:
-        if find_path(hid):
+        if find_paths(hid):
             return STILL_ON
         if not any(d.paired for d in radio.find()):
             return NOT_PAIRED
         say(f"Now press Home briefly, as if you wanted to play. Watching for {wait} s...")
         start, connected = time.time(), None
         while time.time() - start < wait:
-            path = find_path(hid)
+            path = next(iter(find_paths(hid)), None)
             if path:
                 say("  input channel opened")
                 return OK if gives_input(hid, path) else SILENT

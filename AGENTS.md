@@ -33,7 +33,7 @@ Logs mask Bluetooth addresses. `config.json` and Windows events don't, so remove
 | File in `procon_reconnect/` | Role |
 |---|---|
 | `__main__.py` | command line, single-instance lock |
-| `guard.py` | the loop that decides when to forget, pair and play |
+| `guard.py` | `Guard` decides when to forget, scan and pair. `Player` is a thread for one connected controller |
 | `bluetooth.py` | Win32 lookup and removal, WinRT pairing |
 | `controller.py` | HID protocol: handshake, input, rumble |
 | `xbox.py` | virtual Xbox 360 controller, trigger ramp |
@@ -41,7 +41,7 @@ Logs mask Bluetooth addresses. `config.json` and Windows events don't, so remove
 | `diagnose.py` | read-only check of one reconnection |
 | `state.py` | log and remembered addresses |
 
-`setup.ps1` does the work for both `.bat` files.
+`setup.ps1` does the work for `install.bat` and `uninstall.bat`. `add-controller.bat` runs `add`.
 
 ### Keep these true
 
@@ -51,7 +51,9 @@ Logs mask Bluetooth addresses. `config.json` and Windows events don't, so remove
   failed live in the second round. The simulation now behaves like the real thing.
 - **Check for connections about every second.** A failed reconnection lasts only ten seconds.
 - **Never auto-pair strangers.** Pairing needs no confirmation, and a paired device could act as a keyboard. After the
-  first controller, only trusted addresses may pair.
+  first controller, only trusted addresses may pair, and `add` lets in exactly one more.
+- **Bluetooth work stays in the guard's thread.** Players only read and write their own controller.
+- **One controller must not disturb another.** Forgetting, HidHide clean-up and a lost link concern only their own pad.
 - **Hide the original only when the virtual controller exists.** Otherwise the player has none.
 - **Touch only our own HidHide entries**, those matching Bluetooth HID `057E:2009`.
 - **Judge presence by a newer `stLastSeen`**, not by the device being listed.

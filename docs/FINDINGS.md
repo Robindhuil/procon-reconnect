@@ -1,7 +1,8 @@
 # Findings
 
 What we learned about a third-party Switch Pro controller that would not reconnect to Windows. Everything here comes
-from **one controller and one laptop** on 25 December 2026. Where something is a guess, it says so.
+from **one controller model and one laptop** on 25 December 2026. The experiments were done with one pad, and a second
+one of the same model was used to test two at once. Where something is a guess, it says so.
 
 - Controller: Battletron pad, sold for "Nintendo Switch 1 and 2 and PC"
 - Over USB: an Xbox 360 controller (XInput). Over Bluetooth: "Pro Controller", VID `057E`, PID `2009`
@@ -23,7 +24,7 @@ Pairing again always creates a valid key. The controller only allows that in pai
    event log, repeatedly:
    `BTHUSB`, event **16**: "The mutual authentication between the local Bluetooth adapter and a device … failed."
 3. **The controller itself is fine.** Right after a fresh pairing it answers every command and delivers input. The
-   longest measured session was 340 s and ended when it was switched off.
+   longest session lasted almost three hours.
 4. **Fresh pairing always restores it.** This is what the tool automates.
 
 We can't tell from the outside whether the controller forgets the key or presents a wrong one.
@@ -83,6 +84,8 @@ check the new name over the air, so treat this result as slightly weaker than th
   controller in pairing mode for 100 s. With the pairing deleted first, they find it within seconds.
 - **The HID path changes.** One hexadecimal field in the instance path grows by one with each pairing. HidHide hides
   by path, so the tool hides the next 24 in advance.
+- **Scanning during a game did no visible harm.** With one pad connected and scans running, the longest pause in its
+  input was 71 ms. Without scans it was 110 ms. This was one session of 55 s, so treat it as a first impression.
 - **HidHide and virtual environments.** `.venv\Scripts\pythonw.exe` only launches the real interpreter. That one has
   to be on HidHide's list, so ask `GetModuleFileNameW`.
 - HidHide's control device accepts one program at a time. Its changes apply from the next connection.

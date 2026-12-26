@@ -48,7 +48,7 @@ class ProtocolTest(unittest.TestCase):
 
     def test_usb_controller_is_not_ours(self):
         library = mock.Mock(enumerate=lambda *_: [{"path": b"\\\\?\\HID#VID_057E&PID_2009#7&1&0&0000#{guid}"}])
-        self.assertIsNone(controller.find_path(library))
+        self.assertEqual(controller.find_paths(library), {})
 
     def test_trigger_ramp(self):
         trigger = xbox.Trigger()
@@ -74,16 +74,19 @@ class HidHideTest(unittest.TestCase):
                 with open(file) as f:
                     return json.load(f)
 
-            stale = hidhide.instance_path(fakes.PATH).replace("&9&", "&8&")
+            path, other = fakes.Pad(1).path, fakes.Pad(2).path
+            stale = hidhide.instance_path(path).replace("&9&", "&0&")
             with open(file, "w") as f:
                 json.dump({"hidden": [r"HID\SOMEONE\ELSE", stale], "apps": [], "on": False}, f)
             hh = hidhide.HidHide(cli)
-            hh.hide(fakes.PATH)
+            hh.hide(path)
             hidden = read()["hidden"]
             self.assertTrue(read()["on"])
             self.assertEqual(len(hidden), 1 + 1 + hidhide.AHEAD)
             self.assertNotIn(stale, hidden)
-            self.assertTrue(any(p.endswith(r"\A&1B2C3D&A&0000") for p in hidden))     # hexadecimal
+            self.assertTrue(any(p.endswith(r"\A&1B2C3D1&A&0000") for p in hidden))     # hexadecimal
+            hh.hide(other)
+            self.assertLess(set(hidden), set(read()["hidden"]))         # the first one stays hidden
             hh.unhide()
             self.assertEqual(read()["hidden"], [r"HID\SOMEONE\ELSE"])
 
